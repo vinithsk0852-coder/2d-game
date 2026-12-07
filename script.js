@@ -194,12 +194,19 @@
     pointer: { x: 0, y: 0 },
   };
   const layout = { x: 180, y: 92, tileSize: 88 };
+  const pointer = { hoveredTile: null };
 
   function pointerToCell(x, y) {
     const col = Math.floor((x - layout.x) / layout.tileSize);
     const row = Math.floor((y - layout.y) / layout.tileSize);
     if (row < 0 || col < 0 || row >= board.rows || col >= board.cols) return null;
     return { row, col };
+  }
+
+  function updateHover() {
+    const cell = pointerToCell(state.pointer.x, state.pointer.y);
+    pointer.hoveredTile = cell ? board.tileAt(cell.row, cell.col) : null;
+    canvas.style.cursor = pointer.hoveredTile && !pointer.hoveredTile.isLocked ? "pointer" : "default";
   }
 
   function resize() {
@@ -215,6 +222,7 @@
     const bounds = canvas.getBoundingClientRect();
     state.pointer.x = (event.clientX - bounds.left) * state.width / bounds.width;
     state.pointer.y = (event.clientY - bounds.top) * state.height / bounds.height;
+    updateHover();
   }
 
   function render() {
