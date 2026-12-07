@@ -126,6 +126,7 @@
       }
     }
 
+    for (const tile of levelBoard.grid.flat()) tile.basePorts = tile.ports;
     let baselineMoves = 0;
     for (const tile of levelBoard.grid.flat()) {
       if (tile.type !== "wire" || tile.isLocked || !tile.ports) continue;
@@ -300,19 +301,76 @@
     }
   });
 
+  function drawTile(tile, time) {
+    const size = layout.tileSize;
+    const x = layout.x + tile.col * size;
+    const y = layout.y + tile.row * size;
+    const center = size / 2;
+    ctx.fillStyle = "#0b1a27";
+    ctx.fillRect(x + 3, y + 3, size - 6, size - 6);
+    ctx.strokeStyle = "#193141";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 3.5, y + 3.5, size - 7, size - 7);
+    ctx.save();
+    ctx.translate(x + center, y + center);
+    ctx.rotate(tile.currentAngle);
+    const trace = tile.isPowered ? "#00e4ef" : "#465a6e";
+    ctx.strokeStyle = trace;
+    ctx.fillStyle = trace;
+    ctx.lineWidth = 7;
+    ctx.lineCap = "round";
+    ctx.shadowColor = tile.isPowered ? "#00e4ef" : "transparent";
+    ctx.shadowBlur = tile.isPowered ? 12 + Math.sin(time * 4 + tile.row) * 3 : 0;
+    if (tile.type !== "blocker" && tile.type !== "empty") {
+      for (const port of PORTS) {
+        if (!(tile.basePorts & port.bit)) continue;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(port.col * (center - 3), port.row * (center - 3));
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(port.col * (center - 8), port.row * (center - 8), 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, tile.type === "source" || tile.type === "exit" ? 9 : 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (tile.type === "blocker") {
+      ctx.fillStyle = "#273440";
+      ctx.fillRect(-18, -18, 36, 36);
+      ctx.strokeStyle = "#546575";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-18, -18, 36, 36);
+      ctx.beginPath();
+      ctx.moveTo(-9, -9);
+      ctx.lineTo(9, 9);
+      ctx.moveTo(9, -9);
+      ctx.lineTo(-9, 9);
+      ctx.stroke();
+    }
+    if (tile.type === "source" || tile.type === "exit") {
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.strokeStyle = tile.isPowered ? "#ffd166" : "#4b6877";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = tile.type === "source" ? "#ffd166" : tile.isPowered ? "#ffd166" : "#607785";
+      ctx.font = "bold 11px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(tile.type === "source" ? "P" : "E", 0, 1);
+    }
+    ctx.restore();
+  }
+
   function render() {
     const gradient = ctx.createLinearGradient(0, 0, state.width, state.height);
     gradient.addColorStop(0, "#0b1c29");
     gradient.addColorStop(1, "#08131f");
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, state.width, state.height);
-    ctx.fillStyle = "#7893a2";
-    ctx.font = "500 15px 'DM Mono', monospace";
-    ctx.textAlign = "center";
-    ctx.fillText("CIRCUIT SHUFFLE", state.width / 2, state.height / 2 - 7);
-    ctx.fillStyle = "#496574";
-    ctx.font = "13px 'Space Grotesk', sans-serif";
-    ctx.fillText("Initializing circuit board...", state.width / 2, state.height / 2 + 20);
+    for (const tile of board.grid.flat()) drawTile(tile, state.time);
   }
 
   function frame(timestamp) {
