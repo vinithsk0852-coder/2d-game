@@ -193,6 +193,14 @@
     lastFrame: 0,
     pointer: { x: 0, y: 0 },
   };
+  const layout = { x: 180, y: 92, tileSize: 88 };
+
+  function pointerToCell(x, y) {
+    const col = Math.floor((x - layout.x) / layout.tileSize);
+    const row = Math.floor((y - layout.y) / layout.tileSize);
+    if (row < 0 || col < 0 || row >= board.rows || col >= board.cols) return null;
+    return { row, col };
+  }
 
   function resize() {
     const bounds = canvas.getBoundingClientRect();
