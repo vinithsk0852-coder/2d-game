@@ -205,6 +205,29 @@
     message: "",
     history: [],
   };
+  const audio = { muted: false, context: null };
+
+  function playSound(kind) {
+    if (audio.muted) return;
+    const AudioEngine = window.AudioContext || window.webkitAudioContext;
+    if (!AudioEngine) return;
+    audio.context = audio.context || new AudioEngine();
+    const notes = kind === "complete" ? [523, 659, 784] : [kind === "rotate" ? 420 : kind === "lock" ? 280 : 150];
+    for (const [index, frequency] of notes.entries()) {
+      const oscillator = audio.context.createOscillator();
+      const gain = audio.context.createGain();
+      const start = audio.context.currentTime + index * 0.09;
+      oscillator.type = kind === "invalid" ? "sawtooth" : "sine";
+      oscillator.frequency.setValueAtTime(frequency, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.08, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.18);
+      oscillator.connect(gain);
+      gain.connect(audio.context.destination);
+      oscillator.start(start);
+      oscillator.stop(start + 0.2);
+    }
+  }
 
   function checkWin() {
     const allExitsPowered = board.exits.length > 0 && board.exits.every((exit) => exit.isPowered);
@@ -212,6 +235,7 @@
     if (allExitsPowered && !rotating && game.state === "PLAYING") {
       game.state = "LEVEL_COMPLETE";
       game.levelCompleteAt = performance.now();
+      playSound("complete");
     }
     return allExitsPowered && !rotating;
   }
@@ -256,6 +280,7 @@
     });
     tile.rotate(direction);
     game.moves += 1;
+    playSound("rotate");
     propagatePower(board);
   }
 
@@ -290,6 +315,7 @@
   function toggleLock(tile) {
     if (!tile || ["source", "exit", "blocker"].includes(tile.type)) return;
     tile.isLocked = !tile.isLocked;
+    playSound("lock");
   }
 
   function resize() {
@@ -314,6 +340,7 @@
     handlePointer(event);
     if (pointer.hoveredTile && pointer.hoveredTile.isLocked) {
       spawnBurst(state.pointer.x, state.pointer.y, "#f0a36d", 5);
+      playSound("invalid");
       return;
     }
     if (event.shiftKey && event.button === 0) {
@@ -325,6 +352,7 @@
 
   window.addEventListener("keydown", (event) => {
     if (event.key.toLowerCase() === "l") toggleLock(pointer.hoveredTile);
+    if (event.key.toLowerCase() === "m") audio.muted = !audio.muted;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
       event.preventDefault();
       undoMove();
