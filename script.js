@@ -143,6 +143,29 @@
 
   generateLevel(board);
 
+  function propagatePower(levelBoard) {
+    for (const tile of levelBoard.grid.flat()) tile.isPowered = false;
+    if (!levelBoard.source) return new Set();
+    const powered = new Set([levelBoard.source]);
+    const queue = [levelBoard.source];
+    levelBoard.source.isPowered = true;
+    while (queue.length) {
+      const tile = queue.shift();
+      for (const port of PORTS) {
+        if (!(tile.ports & port.bit)) continue;
+        const neighbor = levelBoard.tileAt(tile.row + port.row, tile.col + port.col);
+        if (!neighbor || !(neighbor.ports & port.opposite) || neighbor.type === "blocker" || powered.has(neighbor)) continue;
+        neighbor.isPowered = true;
+        powered.add(neighbor);
+        queue.push(neighbor);
+      }
+    }
+    levelBoard.poweredTiles = powered;
+    return powered;
+  }
+
+  propagatePower(board);
+
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas.getContext("2d");
   const state = {
