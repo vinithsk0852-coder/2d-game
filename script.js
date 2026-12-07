@@ -277,16 +277,17 @@
       baselineMoves += Math.min(turns, 4 - turns);
     }
     levelBoard.baselineMoves = baselineMoves;
+    for (const tile of levelBoard.grid.flat()) tile.currentAngle = tile.targetAngle;
     levelBoard.startingTiles = levelBoard.grid.flat().map((tile) => ({
       ports: tile.ports,
       rotation: tile.rotation,
-      currentAngle: tile.currentAngle,
+      currentAngle: tile.targetAngle,
       targetAngle: tile.targetAngle,
       type: tile.type,
+      isLocked: tile.isLocked,
       hazardCountdown: tile.hazardCountdown,
       hazardMoveCount: tile.hazardMoveCount,
     }));
-    for (const tile of levelBoard.grid.flat()) tile.currentAngle = tile.targetAngle;
     return levelBoard;
   }
 
@@ -298,6 +299,7 @@
       tile.isPowered = false;
       tile.signalColor = null;
       tile.relayActive = false;
+      if (tile.type === "gate") tile.isOpen = !tile.requiresRelay;
       if (tile.type === "bridge") tile.channels = { vertical: null, horizontal: null };
     }
     if (!levelBoard.sources.length) return new Set();
@@ -367,6 +369,7 @@
     history: [],
     surgeRemaining: board.surgeSeconds,
     hints: 0,
+    shake: 0,
   };
   const GAME_STATE = Object.freeze({
     START_SCREEN: "START_SCREEN",
@@ -392,6 +395,7 @@
     game.hints = 0;
     game.state = GAME_STATE.PLAYING;
     particles.length = 0;
+    pointer.hintTile = null;
     fitLayout();
     updateHover();
   }
@@ -425,6 +429,7 @@
     if (allExitsPowered && !rotating && game.state === "PLAYING") {
       game.state = "LEVEL_COMPLETE";
       game.levelCompleteAt = performance.now();
+      game.shake = 8;
       const stars = Math.max(0, (game.moves <= board.par ? 3 : game.moves <= board.par + 3 ? 2 : 1) - game.hints);
       const oldBest = progress.bestByLevel[game.levelNumber] || { moves: Infinity, stars: 0 };
       progress.bestByLevel[game.levelNumber] = {
@@ -523,9 +528,9 @@
       tile.currentAngle = start.currentAngle;
       tile.targetAngle = start.targetAngle;
       tile.type = start.type;
+      tile.isLocked = start.isLocked;
       tile.hazardCountdown = start.hazardCountdown;
       tile.hazardMoveCount = start.hazardMoveCount;
-      tile.isLocked = ["source", "exit", "blocker"].includes(tile.type);
       tile.isPowered = false;
     });
     game.moves = 0;
@@ -533,6 +538,8 @@
     game.surgeRemaining = board.surgeSeconds;
     game.hints = 0;
     game.state = "PLAYING";
+    particles.length = 0;
+    pointer.hintTile = null;
     propagatePower(board);
   }
 
@@ -561,7 +568,7 @@
 
   function resize() {
     const bounds = canvas.getBoundingClientRect();
-    const ratio = window.devicePixelRatio || 1;
+    const ratio = Math.min(window.devicePixelRatio || 1, 3);
     canvas.width = Math.round(bounds.width * ratio);
     canvas.height = Math.round(bounds.height * ratio);
     ctx.setTransform(canvas.width / state.width, 0, 0, canvas.height / state.height, 0, 0);
@@ -575,6 +582,19 @@
     state.pointer.x = (event.clientX - bounds.left) * state.width / bounds.width;
     state.pointer.y = (event.clientY - bounds.top) * state.height / bounds.height;
     updateHover();
+  }
+
+  function selectLevel(levelNumber) {
+    if (game.state !== GAME_STATE.START_SCREEN) return;
+    game.levelNumber = Math.max(1, Math.min(progress.unlockedLevel, levelNumber));
+    board = new Board(LEVELS[game.levelNumber - 1]);
+    generateLevel(board);
+    propagatePower(board, false);
+    game.moves = 0;
+    game.history.length = 0;
+    game.surgeRemaining = board.surgeSeconds;
+    game.hints = 0;
+    fitLayout();
   }
 
   function handlePress(event) {
@@ -612,10 +632,22 @@
   function handleOverlayPress(x, y) {
     const overlayStates = [GAME_STATE.START_SCREEN, GAME_STATE.PAUSED, GAME_STATE.LEVEL_COMPLETE, GAME_STATE.GAME_OVER];
     if (!overlayStates.includes(game.state)) return false;
+    if (game.state === GAME_STATE.START_SCREEN && y >= 317 && y <= 341) {
+      if (x >= 292 && x <= 360) selectLevel(game.levelNumber - 1);
+      else if (x >= 440 && x <= 508) selectLevel(game.levelNumber + 1);
+      return true;
+    }
     if (x < 290 || x > 510 || y < 330 || y > 420) return true;
     if (game.state === GAME_STATE.START_SCREEN) game.state = GAME_STATE.PLAYING;
     else if (game.state === GAME_STATE.PAUSED) game.state = GAME_STATE.PLAYING;
-    else if (game.state === GAME_STATE.LEVEL_COMPLETE) advanceLevel();
+    else if (game.state === GAME_STATE.LEVEL_COMPLETE) {
+      if (game.message === "Campaign complete") {
+        game.message = "";
+        game.state = GAME_STATE.START_SCREEN;
+        selectLevel(1);
+        game.state = GAME_STATE.PLAYING;
+      } else advanceLevel();
+    }
     else if (game.state === GAME_STATE.GAME_OVER) resetLevel();
     else return false;
     return true;
@@ -625,6 +657,11 @@
     if (event.key === "Escape") {
       if (game.state === GAME_STATE.PLAYING) game.state = GAME_STATE.PAUSED;
       else if (game.state === GAME_STATE.PAUSED) game.state = GAME_STATE.PLAYING;
+      return;
+    }
+    if (game.state === GAME_STATE.START_SCREEN && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      selectLevel(game.levelNumber + (event.key === "ArrowRight" ? 1 : -1));
       return;
     }
     if (event.key.toLowerCase() === "l") toggleLock(pointer.hoveredTile);
@@ -820,13 +857,13 @@
     if ([GAME_STATE.START_SCREEN, GAME_STATE.PAUSED, GAME_STATE.LEVEL_COMPLETE, GAME_STATE.GAME_OVER].includes(game.state)) {
       ctx.fillStyle = "rgba(3, 10, 17, .78)";
       ctx.fillRect(0, 0, state.width, state.height);
-      const title = {
+      const title = game.message || {
         START_SCREEN: "READY TO CONNECT?",
         PAUSED: "CIRCUIT PAUSED",
         LEVEL_COMPLETE: "CIRCUIT COMPLETE",
         GAME_OVER: "CIRCUIT OVERLOADED",
       }[game.state];
-      const action = {
+      const action = game.message === "Campaign complete" ? "REPLAY CAMPAIGN" : {
         START_SCREEN: "START PUZZLE",
         PAUSED: "RESUME",
         LEVEL_COMPLETE: "NEXT LEVEL",
@@ -847,6 +884,10 @@
         ctx.fillStyle = "#9bb4c0";
         ctx.font = "13px Consolas, monospace";
         ctx.fillText(`LEVEL ${game.levelNumber} OF ${LEVELS.length}`, 400, 333);
+        ctx.fillStyle = "#00d9eb";
+        ctx.font = "bold 18px Consolas, monospace";
+        ctx.fillText("‹", 326, 333);
+        ctx.fillText("›", 474, 333);
       }
     }
   }
@@ -860,6 +901,7 @@
       game.surgeRemaining = Math.max(0, game.surgeRemaining - deltaTime);
       if (game.surgeRemaining === 0) {
         game.state = "GAME_OVER";
+        game.shake = 10;
         playSound("invalid");
       }
     }
@@ -889,7 +931,11 @@
       if (Math.abs(tile.targetAngle - tile.currentAngle) < 0.002) tile.currentAngle = tile.targetAngle;
     }
     checkWin();
+    game.shake *= Math.exp(-7 * deltaTime);
+    ctx.save();
+    if (game.shake > 0.1) ctx.translate((Math.random() - 0.5) * game.shake, (Math.random() - 0.5) * game.shake);
     render(deltaTime);
+    ctx.restore();
     requestAnimationFrame(frame);
   }
 
@@ -897,6 +943,10 @@
   canvas.addEventListener("pointerdown", handlePress);
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   window.addEventListener("resize", resize);
+  if ("ResizeObserver" in window) {
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(canvas);
+  }
   resize();
   requestAnimationFrame(frame);
 })();
