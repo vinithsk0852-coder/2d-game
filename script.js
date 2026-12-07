@@ -77,6 +77,72 @@
     ],
   });
 
+  function generateLevel(levelBoard) {
+    const source = levelBoard.source;
+    const exits = levelBoard.exits;
+    const blockers = new Set(levelBoard.grid.flat().filter((tile) => tile.type === "blocker"));
+    for (const tile of levelBoard.grid.flat()) {
+      tile.ports = 0;
+      if (tile.type !== "source" && tile.type !== "exit" && tile.type !== "blocker" && tile.type !== "decoy") {
+        tile.type = "empty";
+      }
+    }
+
+    for (const exit of exits) {
+      const start = source.row * levelBoard.cols + source.col;
+      const goal = exit.row * levelBoard.cols + exit.col;
+      const queue = [start];
+      const parent = new Map([[start, -1]]);
+      while (queue.length && !parent.has(goal)) {
+        const index = queue.shift();
+        const row = Math.floor(index / levelBoard.cols);
+        const col = index % levelBoard.cols;
+        const directions = PORTS.slice().sort(() => Math.random() - 0.5);
+        for (const direction of directions) {
+          const nextRow = row + direction.row;
+          const nextCol = col + direction.col;
+          const next = nextRow * levelBoard.cols + nextCol;
+          const neighbor = levelBoard.tileAt(nextRow, nextCol);
+          if (!neighbor || blockers.has(neighbor) || parent.has(next)) continue;
+          parent.set(next, index);
+          queue.push(next);
+        }
+      }
+
+      if (!parent.has(goal)) throw new Error("Level layout has no route from source to exit.");
+      const path = [];
+      for (let cursor = goal; cursor !== -1; cursor = parent.get(cursor)) path.push(cursor);
+      path.reverse();
+      for (let i = 1; i < path.length; i++) {
+        const a = levelBoard.tileAt(Math.floor(path[i - 1] / levelBoard.cols), path[i - 1] % levelBoard.cols);
+        const b = levelBoard.tileAt(Math.floor(path[i] / levelBoard.cols), path[i] % levelBoard.cols);
+        const direction = PORTS.find((port) => a.row + port.row === b.row && a.col + port.col === b.col);
+        a.ports |= direction.bit;
+        b.ports |= direction.opposite;
+        for (const tile of [a, b]) {
+          if (tile.type !== "source" && tile.type !== "exit") tile.type = "wire";
+        }
+      }
+    }
+
+    let baselineMoves = 0;
+    for (const tile of levelBoard.grid.flat()) {
+      if (tile.type !== "wire" || tile.isLocked || !tile.ports) continue;
+      const turns = 1 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < turns; i++) tile.rotate(1);
+      baselineMoves += Math.min(turns, 4 - turns);
+    }
+    levelBoard.baselineMoves = baselineMoves;
+    levelBoard.startingTiles = levelBoard.grid.flat().map((tile) => ({
+      ports: tile.ports,
+      rotation: tile.rotation,
+      type: tile.type,
+    }));
+    return levelBoard;
+  }
+
+  generateLevel(board);
+
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas.getContext("2d");
   const state = {
