@@ -14,7 +14,7 @@
   }
 
   class Tile {
-    constructor({ row, col, type = "empty", ports = 0, isLocked = false, required = false, color = "cyan" }) {
+    constructor({ row, col, type = "empty", ports = 0, isLocked = false, required = false, color = "cyan", requiresRelay = false }) {
       this.row = row;
       this.col = col;
       this.type = type;
@@ -27,6 +27,8 @@
       this.targetAngle = 0;
       this.basePorts = ports;
       this.relayActive = false;
+      this.requiresRelay = requiresRelay;
+      this.isOpen = !this.requiresRelay;
       this.hazard = false;
       this.channels = null;
       this.rotation = 0;
@@ -51,6 +53,7 @@
       );
       this.source = this.findType("source");
       this.exits = this.grid.flat().filter((tile) => tile.type === "exit");
+      this.relays = this.grid.flat().filter((tile) => tile.type === "relay");
       this.par = definition.par || 12;
       this.name = definition.name || "First Contact";
       this.surgeSeconds = definition.surgeSeconds || 0;
@@ -139,7 +142,7 @@
         a.ports |= direction.bit;
         b.ports |= direction.opposite;
         for (const tile of [a, b]) {
-          if (tile.type !== "source" && tile.type !== "exit") tile.type = "wire";
+          if (!["source", "exit", "relay", "gate"].includes(tile.type)) tile.type = "wire";
         }
       }
     }
@@ -173,15 +176,28 @@
     const powered = new Set([levelBoard.source]);
     const queue = [levelBoard.source];
     levelBoard.source.isPowered = true;
-    while (queue.length) {
-      const tile = queue.shift();
-      for (const port of PORTS) {
-        if (!(tile.ports & port.bit)) continue;
-        const neighbor = levelBoard.tileAt(tile.row + port.row, tile.col + port.col);
-        if (!neighbor || !(neighbor.ports & port.opposite) || neighbor.type === "blocker" || powered.has(neighbor)) continue;
-        neighbor.isPowered = true;
-        powered.add(neighbor);
-        queue.push(neighbor);
+    let gateOpened = true;
+    while (queue.length || gateOpened) {
+      gateOpened = false;
+      while (queue.length) {
+        const tile = queue.shift();
+        for (const port of PORTS) {
+          if (!(tile.ports & port.bit)) continue;
+          const neighbor = levelBoard.tileAt(tile.row + port.row, tile.col + port.col);
+          if (!neighbor || !(neighbor.ports & port.opposite) || neighbor.type === "blocker" ||
+            (neighbor.type === "gate" && !neighbor.isOpen) || powered.has(neighbor)) continue;
+          neighbor.isPowered = true;
+          neighbor.relayActive = neighbor.type === "relay";
+          powered.add(neighbor);
+          queue.push(neighbor);
+        }
+      }
+      if (levelBoard.relays.length && levelBoard.relays.every((relay) => powered.has(relay))) {
+        for (const gate of levelBoard.grid.flat().filter((tile) => tile.type === "gate" && !tile.isOpen)) {
+          gate.isOpen = true;
+          gateOpened = true;
+          queue.push(...powered);
+        }
       }
     }
     levelBoard.poweredTiles = powered;
