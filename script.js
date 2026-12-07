@@ -209,6 +209,15 @@
     canvas.style.cursor = pointer.hoveredTile && !pointer.hoveredTile.isLocked ? "pointer" : "default";
   }
 
+  function rotateTile(tile, direction) {
+    if (!tile || tile.isLocked || game.state === "LEVEL_COMPLETE" || game.state === "GAME_OVER") return;
+    if (game.state === "START_SCREEN") game.state = "PLAYING";
+    if (game.state !== "PLAYING") return;
+    tile.rotate(direction);
+    game.moves += 1;
+    propagatePower(board);
+  }
+
   function resize() {
     const bounds = canvas.getBoundingClientRect();
     const ratio = window.devicePixelRatio || 1;
@@ -223,6 +232,12 @@
     state.pointer.x = (event.clientX - bounds.left) * state.width / bounds.width;
     state.pointer.y = (event.clientY - bounds.top) * state.height / bounds.height;
     updateHover();
+  }
+
+  function handlePress(event) {
+    handlePointer(event);
+    if (event.button !== 0 && event.button !== 2) return;
+    rotateTile(pointer.hoveredTile, event.button === 2 ? -1 : 1);
   }
 
   function render() {
@@ -249,6 +264,8 @@
   }
 
   canvas.addEventListener("pointermove", handlePointer);
+  canvas.addEventListener("pointerdown", handlePress);
+  canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   window.addEventListener("resize", resize);
   resize();
   requestAnimationFrame(frame);
