@@ -220,6 +220,11 @@
     propagatePower(board);
   }
 
+  function toggleLock(tile) {
+    if (!tile || ["source", "exit", "blocker"].includes(tile.type)) return;
+    tile.isLocked = !tile.isLocked;
+  }
+
   function resize() {
     const bounds = canvas.getBoundingClientRect();
     const ratio = window.devicePixelRatio || 1;
@@ -239,8 +244,16 @@
   function handlePress(event) {
     handlePointer(event);
     if (event.button !== 0 && event.button !== 2) return;
+    if (event.shiftKey && event.button === 0) {
+      toggleLock(pointer.hoveredTile);
+      return;
+    }
     rotateTile(pointer.hoveredTile, event.button === 2 ? -1 : 1);
   }
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key.toLowerCase() === "l") toggleLock(pointer.hoveredTile);
+  });
 
   function render() {
     const gradient = ctx.createLinearGradient(0, 0, state.width, state.height);
