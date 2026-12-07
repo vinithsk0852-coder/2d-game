@@ -38,6 +38,45 @@
     }
   }
 
+  class Board {
+    constructor(definition) {
+      this.rows = definition.rows;
+      this.cols = definition.cols;
+      this.grid = Array.from({ length: this.rows }, (_, row) =>
+        Array.from({ length: this.cols }, (_, col) => {
+          const spec = (definition.tiles || []).find((item) => item.row === row && item.col === col) || {};
+          return new Tile({ row, col, ...spec });
+        }),
+      );
+      this.source = this.findType("source");
+      this.exits = this.grid.flat().filter((tile) => tile.type === "exit");
+      this.par = definition.par || 12;
+      this.name = definition.name || "First Contact";
+    }
+
+    findType(type) {
+      return this.grid.flat().find((tile) => tile.type === type);
+    }
+
+    tileAt(row, col) {
+      return this.grid[row]?.[col] || null;
+    }
+  }
+
+  const board = new Board({
+    rows: 5,
+    cols: 5,
+    name: "First Contact",
+    par: 10,
+    tiles: [
+      { row: 2, col: 0, type: "source", ports: PORT.EAST, isLocked: true },
+      { row: 0, col: 4, type: "exit", ports: PORT.WEST, isLocked: true, required: true },
+      { row: 4, col: 4, type: "exit", ports: PORT.WEST, isLocked: true, required: true },
+      { row: 1, col: 1, type: "decoy", ports: PORT.NORTH },
+      { row: 3, col: 2, type: "blocker", isLocked: true },
+    ],
+  });
+
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas.getContext("2d");
   const state = {
