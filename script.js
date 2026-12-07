@@ -137,6 +137,8 @@
     levelBoard.startingTiles = levelBoard.grid.flat().map((tile) => ({
       ports: tile.ports,
       rotation: tile.rotation,
+      currentAngle: tile.currentAngle,
+      targetAngle: tile.targetAngle,
       type: tile.type,
     }));
     for (const tile of levelBoard.grid.flat()) tile.currentAngle = tile.targetAngle;
@@ -237,6 +239,23 @@
     previous.tile.currentAngle = previous.currentAngle;
     previous.tile.targetAngle = previous.targetAngle;
     game.moves = previous.moves;
+    propagatePower(board);
+  }
+
+  function resetLevel() {
+    board.grid.flat().forEach((tile, index) => {
+      const start = board.startingTiles[index];
+      tile.ports = start.ports;
+      tile.rotation = start.rotation;
+      tile.currentAngle = start.currentAngle;
+      tile.targetAngle = start.targetAngle;
+      tile.type = start.type;
+      tile.isLocked = ["source", "exit", "blocker"].includes(tile.type);
+      tile.isPowered = false;
+    });
+    game.moves = 0;
+    game.history.length = 0;
+    game.state = "PLAYING";
     propagatePower(board);
   }
 
