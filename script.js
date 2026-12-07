@@ -207,6 +207,13 @@
     history: [],
     surgeRemaining: board.surgeSeconds,
   };
+  const GAME_STATE = Object.freeze({
+    START_SCREEN: "START_SCREEN",
+    PLAYING: "PLAYING",
+    PAUSED: "PAUSED",
+    LEVEL_COMPLETE: "LEVEL_COMPLETE",
+    GAME_OVER: "GAME_OVER",
+  });
   const audio = { muted: false, context: null };
 
   function playSound(kind) {
@@ -269,7 +276,6 @@
 
   function rotateTile(tile, direction) {
     if (!tile || tile.isLocked || game.state === "LEVEL_COMPLETE" || game.state === "GAME_OVER") return;
-    if (game.state === "START_SCREEN") game.state = "PLAYING";
     if (game.state !== "PLAYING") return;
     if (board.grid.flat().some((candidate) => Math.abs(candidate.targetAngle - candidate.currentAngle) > 0.02)) return;
     game.history.push({
@@ -316,6 +322,7 @@
   }
 
   function toggleLock(tile) {
+    if (game.state !== "PLAYING") return;
     if (!tile || ["source", "exit", "blocker"].includes(tile.type)) return;
     tile.isLocked = !tile.isLocked;
     playSound("lock");
@@ -355,6 +362,7 @@
   }
 
   function handleHudPress(x, y) {
+    if (handleOverlayPress(x, y)) return true;
     if (y >= 24 && y <= 58 && x >= 680 && x <= 776) {
       audio.muted = !audio.muted;
       return true;
@@ -367,7 +375,24 @@
     return true;
   }
 
+  function handleOverlayPress(x, y) {
+    const overlayStates = [GAME_STATE.START_SCREEN, GAME_STATE.PAUSED, GAME_STATE.LEVEL_COMPLETE, GAME_STATE.GAME_OVER];
+    if (!overlayStates.includes(game.state)) return false;
+    if (x < 290 || x > 510 || y < 330 || y > 420) return true;
+    if (game.state === GAME_STATE.START_SCREEN) game.state = GAME_STATE.PLAYING;
+    else if (game.state === GAME_STATE.PAUSED) game.state = GAME_STATE.PLAYING;
+    else if (game.state === GAME_STATE.LEVEL_COMPLETE) advanceLevel();
+    else if (game.state === GAME_STATE.GAME_OVER) resetLevel();
+    else return false;
+    return true;
+  }
+
   window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      if (game.state === GAME_STATE.PLAYING) game.state = GAME_STATE.PAUSED;
+      else if (game.state === GAME_STATE.PAUSED) game.state = GAME_STATE.PLAYING;
+      return;
+    }
     if (event.key.toLowerCase() === "l") toggleLock(pointer.hoveredTile);
     if (event.key.toLowerCase() === "m") audio.muted = !audio.muted;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
@@ -517,6 +542,33 @@
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+    if ([GAME_STATE.START_SCREEN, GAME_STATE.PAUSED, GAME_STATE.LEVEL_COMPLETE, GAME_STATE.GAME_OVER].includes(game.state)) {
+      ctx.fillStyle = "rgba(3, 10, 17, .78)";
+      ctx.fillRect(0, 0, state.width, state.height);
+      const title = {
+        START_SCREEN: "READY TO CONNECT?",
+        PAUSED: "CIRCUIT PAUSED",
+        LEVEL_COMPLETE: "CIRCUIT COMPLETE",
+        GAME_OVER: "CIRCUIT OVERLOADED",
+      }[game.state];
+      const action = {
+        START_SCREEN: "START PUZZLE",
+        PAUSED: "RESUME",
+        LEVEL_COMPLETE: "NEXT LEVEL",
+        GAME_OVER: "TRY AGAIN",
+      }[game.state];
+      ctx.textAlign = "center";
+      ctx.fillStyle = game.state === GAME_STATE.GAME_OVER ? "#ff8b76" : "#e4f6fb";
+      ctx.font = "600 25px 'Trebuchet MS', sans-serif";
+      ctx.fillText(title, 400, 310);
+      ctx.fillStyle = "#00d9eb";
+      ctx.fillRect(312, 345, 176, 46);
+      ctx.fillStyle = "#07111c";
+      ctx.font = "bold 13px Consolas, monospace";
+      ctx.textBaseline = "middle";
+      ctx.fillText(action, 400, 368);
+      ctx.textBaseline = "alphabetic";
+    }
   }
 
   function frame(timestamp) {
