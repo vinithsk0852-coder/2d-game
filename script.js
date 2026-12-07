@@ -14,7 +14,10 @@
   }
 
   class Tile {
-    constructor({ row, col, type = "empty", ports = 0, isLocked = false, required = false, color = "cyan", requiresRelay = false }) {
+    constructor({
+      row, col, type = "empty", ports = 0, isLocked = false, required = false,
+      color = "cyan", requiredColor = null, requiresRelay = false,
+    }) {
       this.row = row;
       this.col = col;
       this.type = type;
@@ -22,6 +25,8 @@
       this.isLocked = isLocked;
       this.required = required;
       this.color = color;
+      this.requiredColor = requiredColor;
+      this.signalColor = null;
       this.isPowered = false;
       this.currentAngle = 0;
       this.targetAngle = 0;
@@ -52,6 +57,7 @@
         }),
       );
       this.source = this.findType("source");
+      this.sources = this.grid.flat().filter((tile) => tile.type === "source");
       this.exits = this.grid.flat().filter((tile) => tile.type === "exit");
       this.relays = this.grid.flat().filter((tile) => tile.type === "relay");
       this.par = definition.par || 12;
@@ -171,22 +177,33 @@
 
   function propagatePower(levelBoard, effects = true) {
     const previouslyPowered = new Set(levelBoard.grid.flat().filter((tile) => tile.isPowered));
-    for (const tile of levelBoard.grid.flat()) tile.isPowered = false;
-    if (!levelBoard.source) return new Set();
-    const powered = new Set([levelBoard.source]);
-    const queue = [levelBoard.source];
-    levelBoard.source.isPowered = true;
+    for (const tile of levelBoard.grid.flat()) {
+      tile.isPowered = false;
+      tile.signalColor = null;
+      tile.relayActive = false;
+    }
+    if (!levelBoard.sources.length) return new Set();
+    const powered = new Set(levelBoard.sources);
+    const queue = levelBoard.sources.map((tile) => ({ tile, color: tile.color }));
+    for (const source of levelBoard.sources) {
+      source.isPowered = true;
+      source.signalColor = source.color;
+    }
     let gateOpened = true;
     while (queue.length || gateOpened) {
       gateOpened = false;
       while (queue.length) {
-        const tile = queue.shift();
+        const { tile, color } = queue.shift();
         for (const port of PORTS) {
           if (!(tile.ports & port.bit)) continue;
           const neighbor = levelBoard.tileAt(tile.row + port.row, tile.col + port.col);
           if (!neighbor || !(neighbor.ports & port.opposite) || neighbor.type === "blocker" ||
-            (neighbor.type === "gate" && !neighbor.isOpen) || powered.has(neighbor)) continue;
+            (neighbor.type === "gate" && !neighbor.isOpen) ||
+            (neighbor.requiredColor && neighbor.requiredColor !== color) ||
+            (neighbor.signalColor && neighbor.signalColor !== color) ||
+            (powered.has(neighbor) && neighbor.signalColor === color)) continue;
           neighbor.isPowered = true;
+          neighbor.signalColor = color;
           neighbor.relayActive = neighbor.type === "relay";
           powered.add(neighbor);
           queue.push(neighbor);
@@ -430,7 +447,8 @@
     ctx.save();
     ctx.translate(x + center, y + center);
     ctx.rotate(tile.currentAngle);
-    const trace = tile.isPowered ? "#00e4ef" : "#465a6e";
+    const powerPalette = { red: "#ff647c", blue: "#68a7ff", cyan: "#00e4ef" };
+    const trace = tile.isPowered ? powerPalette[tile.signalColor] || "#00e4ef" : "#465a6e";
     ctx.strokeStyle = trace;
     ctx.fillStyle = trace;
     ctx.lineWidth = 7;
