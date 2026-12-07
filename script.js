@@ -218,6 +218,7 @@
     if (!tile || tile.isLocked || game.state === "LEVEL_COMPLETE" || game.state === "GAME_OVER") return;
     if (game.state === "START_SCREEN") game.state = "PLAYING";
     if (game.state !== "PLAYING") return;
+    if (board.grid.flat().some((candidate) => Math.abs(candidate.targetAngle - candidate.currentAngle) > 0.02)) return;
     game.history.push({
       tile,
       ports: tile.ports,
@@ -270,6 +271,7 @@
     canvas.width = Math.round(bounds.width * ratio);
     canvas.height = Math.round(bounds.height * ratio);
     ctx.setTransform(canvas.width / state.width, 0, 0, canvas.height / state.height, 0, 0);
+    updateHover();
     render();
   }
 
@@ -281,8 +283,8 @@
   }
 
   function handlePress(event) {
+    if (!event.isPrimary || (event.button !== 0 && event.button !== 2)) return;
     handlePointer(event);
-    if (event.button !== 0 && event.button !== 2) return;
     if (event.shiftKey && event.button === 0) {
       toggleLock(pointer.hoveredTile);
       return;
