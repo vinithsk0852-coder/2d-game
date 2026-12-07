@@ -53,6 +53,7 @@
       this.exits = this.grid.flat().filter((tile) => tile.type === "exit");
       this.par = definition.par || 12;
       this.name = definition.name || "First Contact";
+      this.surgeSeconds = definition.surgeSeconds || 0;
     }
 
     findType(type) {
@@ -204,6 +205,7 @@
     levelCompleteAt: 0,
     message: "",
     history: [],
+    surgeRemaining: board.surgeSeconds,
   };
   const audio = { muted: false, context: null };
 
@@ -308,6 +310,7 @@
     });
     game.moves = 0;
     game.history.length = 0;
+    game.surgeRemaining = board.surgeSeconds;
     game.state = "PLAYING";
     propagatePower(board);
   }
@@ -484,6 +487,13 @@
     ctx.font = "12px Consolas, monospace";
     ctx.textAlign = "center";
     ctx.fillText(audio.muted ? "SOUND OFF · M" : "SOUND ON · M", 729, 47);
+    if (board.surgeSeconds) {
+      const progress = Math.max(0, game.surgeRemaining / board.surgeSeconds);
+      ctx.fillStyle = "#183140";
+      ctx.fillRect(layout.x, 70, board.cols * layout.tileSize, 5);
+      ctx.fillStyle = progress < 0.25 ? "#ff6b6b" : "#ffd166";
+      ctx.fillRect(layout.x, 70, board.cols * layout.tileSize * progress, 5);
+    }
     for (const tile of board.grid.flat()) drawTile(tile, state.time);
     for (const [label, x] of [["UNDO", 184], ["RESET", 286], ["HINT", 388]]) {
       ctx.fillStyle = "#102534";
@@ -513,6 +523,13 @@
     const deltaTime = state.lastFrame ? Math.min((timestamp - state.lastFrame) / 1000, 0.05) : 0;
     state.lastFrame = timestamp;
     state.time += deltaTime;
+    if (game.state === "PLAYING" && game.surgeRemaining > 0) {
+      game.surgeRemaining = Math.max(0, game.surgeRemaining - deltaTime);
+      if (game.surgeRemaining === 0) {
+        game.state = "GAME_OVER";
+        playSound("invalid");
+      }
+    }
     for (let i = particles.length - 1; i >= 0; i--) {
       const particle = particles[i];
       particle.life -= deltaTime;
