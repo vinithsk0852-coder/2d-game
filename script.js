@@ -136,7 +136,58 @@
     ], null, null, 120),
   ];
 
-  let board = new Board(LEVELS[0]);
+  const SAVE_KEY = "circuit-shuffle-progress-v1";
+  function defaultProgress() {
+    return { unlockedLevel: 1, bestByLevel: {}, muted: false, hintsUsed: 0 };
+  }
+
+  function loadProgress() {
+    let raw;
+    try {
+      raw = window.localStorage.getItem(SAVE_KEY);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "SecurityError") {
+        console.warn("Circuit Shuffle progress cannot be read in this browser context.", error);
+        return defaultProgress();
+      }
+      throw error;
+    }
+    if (!raw) return defaultProgress();
+    let saved;
+    try {
+      saved = JSON.parse(raw);
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        console.warn("Circuit Shuffle save data is malformed; starting a fresh campaign.", error);
+        return defaultProgress();
+      }
+      throw error;
+    }
+    if (!saved || saved.version !== 1 || !Number.isInteger(saved.unlockedLevel)) return defaultProgress();
+    return {
+      unlockedLevel: Math.max(1, Math.min(LEVELS.length, saved.unlockedLevel)),
+      bestByLevel: saved.bestByLevel && typeof saved.bestByLevel === "object" ? saved.bestByLevel : {},
+      muted: Boolean(saved.muted),
+      hintsUsed: Number.isInteger(saved.hintsUsed) ? Math.max(0, saved.hintsUsed) : 0,
+    };
+  }
+
+  const progress = loadProgress();
+
+  function saveProgress() {
+    const saved = { ...progress, version: 1 };
+    try {
+      window.localStorage.setItem(SAVE_KEY, JSON.stringify(saved));
+    } catch (error) {
+      if (error instanceof DOMException && (error.name === "QuotaExceededError" || error.name === "SecurityError")) {
+        console.error("Circuit Shuffle could not save campaign progress.", error);
+        return;
+      }
+      throw error;
+    }
+  }
+
+  let board = new Board(LEVELS[progress.unlockedLevel - 1]);
   const particles = [];
 
   function spawnBurst(x, y, color = "#ffd166", count = 10) {
@@ -310,7 +361,7 @@
   const game = {
     state: "START_SCREEN",
     moves: 0,
-    levelNumber: 1,
+    levelNumber: progress.unlockedLevel,
     levelCompleteAt: 0,
     message: "",
     history: [],
@@ -342,7 +393,7 @@
     fitLayout();
     updateHover();
   }
-  const audio = { muted: false, context: null };
+  const audio = { muted: progress.muted, context: null };
 
   function playSound(kind) {
     if (audio.muted) return;
@@ -372,6 +423,14 @@
     if (allExitsPowered && !rotating && game.state === "PLAYING") {
       game.state = "LEVEL_COMPLETE";
       game.levelCompleteAt = performance.now();
+      const stars = game.moves <= board.par ? 3 : game.moves <= board.par + 3 ? 2 : 1;
+      const oldBest = progress.bestByLevel[game.levelNumber] || { moves: Infinity, stars: 0 };
+      progress.bestByLevel[game.levelNumber] = {
+        moves: Math.min(oldBest.moves, game.moves),
+        stars: Math.max(oldBest.stars, stars),
+      };
+      progress.unlockedLevel = Math.min(LEVELS.length, Math.max(progress.unlockedLevel, game.levelNumber + 1));
+      saveProgress();
       playSound("complete");
     }
     return allExitsPowered && !rotating;
@@ -519,6 +578,8 @@
     if (handleOverlayPress(x, y)) return true;
     if (y >= 24 && y <= 58 && x >= 680 && x <= 776) {
       audio.muted = !audio.muted;
+      progress.muted = audio.muted;
+      saveProgress();
       return true;
     }
     if (y < 540 || y > 592) return false;
@@ -548,7 +609,11 @@
       return;
     }
     if (event.key.toLowerCase() === "l") toggleLock(pointer.hoveredTile);
-    if (event.key.toLowerCase() === "m") audio.muted = !audio.muted;
+    if (event.key.toLowerCase() === "m") {
+      audio.muted = !audio.muted;
+      progress.muted = audio.muted;
+      saveProgress();
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
       event.preventDefault();
       undoMove();
