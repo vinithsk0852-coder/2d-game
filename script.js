@@ -17,6 +17,7 @@
     constructor({
       row, col, type = "empty", ports = 0, isLocked = false, required = false,
       color = "cyan", requiredColor = null, requiresRelay = false, channels = null,
+      hazardInterval = 0, hazardMovesEvery = 0,
     }) {
       this.row = row;
       this.col = col;
@@ -34,7 +35,11 @@
       this.relayActive = false;
       this.requiresRelay = requiresRelay;
       this.isOpen = !this.requiresRelay;
-      this.hazard = false;
+      this.hazard = hazardInterval > 0 || hazardMovesEvery > 0;
+      this.hazardInterval = hazardInterval;
+      this.hazardMovesEvery = hazardMovesEvery;
+      this.hazardCountdown = hazardInterval;
+      this.hazardMoveCount = 0;
       this.channels = type === "bridge" ? { vertical: null, horizontal: null } : channels;
       this.rotation = 0;
     }
@@ -168,6 +173,8 @@
       currentAngle: tile.currentAngle,
       targetAngle: tile.targetAngle,
       type: tile.type,
+      hazardCountdown: tile.hazardCountdown,
+      hazardMoveCount: tile.hazardMoveCount,
     }));
     for (const tile of levelBoard.grid.flat()) tile.currentAngle = tile.targetAngle;
     return levelBoard;
@@ -322,15 +329,26 @@
     if (game.state !== "PLAYING") return;
     if (board.grid.flat().some((candidate) => Math.abs(candidate.targetAngle - candidate.currentAngle) > 0.02)) return;
     game.history.push({
-      tile,
-      ports: tile.ports,
-      rotation: tile.rotation,
-      currentAngle: tile.currentAngle,
-      targetAngle: tile.targetAngle,
+      tiles: board.grid.flat().map((previousTile) => ({
+        tile: previousTile,
+        ports: previousTile.ports,
+        rotation: previousTile.rotation,
+        currentAngle: previousTile.currentAngle,
+        targetAngle: previousTile.targetAngle,
+        hazardCountdown: previousTile.hazardCountdown,
+        hazardMoveCount: previousTile.hazardMoveCount,
+      })),
       moves: game.moves,
     });
     tile.rotate(direction);
     game.moves += 1;
+    for (const hazard of board.grid.flat().filter((candidate) => candidate.hazardMovesEvery)) {
+      hazard.hazardMoveCount += 1;
+      if (hazard.hazardMoveCount >= hazard.hazardMovesEvery) {
+        hazard.rotate(1);
+        hazard.hazardMoveCount = 0;
+      }
+    }
     playSound("rotate");
     propagatePower(board);
   }
@@ -338,10 +356,14 @@
   function undoMove() {
     if (game.state !== "PLAYING" || !game.history.length) return;
     const previous = game.history.pop();
-    previous.tile.ports = previous.ports;
-    previous.tile.rotation = previous.rotation;
-    previous.tile.currentAngle = previous.currentAngle;
-    previous.tile.targetAngle = previous.targetAngle;
+    for (const snapshot of previous.tiles) {
+      snapshot.tile.ports = snapshot.ports;
+      snapshot.tile.rotation = snapshot.rotation;
+      snapshot.tile.currentAngle = snapshot.currentAngle;
+      snapshot.tile.targetAngle = snapshot.targetAngle;
+      snapshot.tile.hazardCountdown = snapshot.hazardCountdown;
+      snapshot.tile.hazardMoveCount = snapshot.hazardMoveCount;
+    }
     game.moves = previous.moves;
     propagatePower(board);
   }
@@ -354,6 +376,8 @@
       tile.currentAngle = start.currentAngle;
       tile.targetAngle = start.targetAngle;
       tile.type = start.type;
+      tile.hazardCountdown = start.hazardCountdown;
+      tile.hazardMoveCount = start.hazardMoveCount;
       tile.isLocked = ["source", "exit", "blocker"].includes(tile.type);
       tile.isPowered = false;
     });
@@ -546,6 +570,14 @@
         ctx.stroke();
       }
     }
+    if (tile.hazardInterval) {
+      ctx.beginPath();
+      ctx.arc(x + center, y + center, center - 7, -Math.PI / 2,
+        -Math.PI / 2 + Math.PI * 2 * tile.hazardCountdown / tile.hazardInterval);
+      ctx.strokeStyle = "#ff8b76";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
   }
 
   function render() {
@@ -644,6 +676,19 @@
         game.state = "GAME_OVER";
         playSound("invalid");
       }
+    }
+    if (game.state === "PLAYING") {
+      let hazardShifted = false;
+      for (const tile of board.grid.flat()) {
+        if (!tile.hazardInterval) continue;
+        tile.hazardCountdown -= deltaTime;
+        if (tile.hazardCountdown <= 0) {
+          tile.rotate(1);
+          tile.hazardCountdown = tile.hazardInterval;
+          hazardShifted = true;
+        }
+      }
+      if (hazardShifted) propagatePower(board);
     }
     for (let i = particles.length - 1; i >= 0; i--) {
       const particle = particles[i];
