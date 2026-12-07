@@ -174,6 +174,7 @@
     levelNumber: 1,
     levelCompleteAt: 0,
     message: "",
+    history: [],
   };
 
   function checkWin() {
@@ -215,8 +216,27 @@
     if (!tile || tile.isLocked || game.state === "LEVEL_COMPLETE" || game.state === "GAME_OVER") return;
     if (game.state === "START_SCREEN") game.state = "PLAYING";
     if (game.state !== "PLAYING") return;
+    game.history.push({
+      tile,
+      ports: tile.ports,
+      rotation: tile.rotation,
+      currentAngle: tile.currentAngle,
+      targetAngle: tile.targetAngle,
+      moves: game.moves,
+    });
     tile.rotate(direction);
     game.moves += 1;
+    propagatePower(board);
+  }
+
+  function undoMove() {
+    if (game.state !== "PLAYING" || !game.history.length) return;
+    const previous = game.history.pop();
+    previous.tile.ports = previous.ports;
+    previous.tile.rotation = previous.rotation;
+    previous.tile.currentAngle = previous.currentAngle;
+    previous.tile.targetAngle = previous.targetAngle;
+    game.moves = previous.moves;
     propagatePower(board);
   }
 
@@ -253,6 +273,10 @@
 
   window.addEventListener("keydown", (event) => {
     if (event.key.toLowerCase() === "l") toggleLock(pointer.hoveredTile);
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      undoMove();
+    }
   });
 
   function render() {
