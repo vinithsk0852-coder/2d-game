@@ -1,4 +1,43 @@
 (() => {
+  const PORT = Object.freeze({ NORTH: 1, EAST: 2, SOUTH: 4, WEST: 8 });
+  const PORTS = [
+    { bit: PORT.NORTH, opposite: PORT.SOUTH, row: -1, col: 0 },
+    { bit: PORT.EAST, opposite: PORT.WEST, row: 0, col: 1 },
+    { bit: PORT.SOUTH, opposite: PORT.NORTH, row: 1, col: 0 },
+    { bit: PORT.WEST, opposite: PORT.EAST, row: 0, col: -1 },
+  ];
+
+  function rotateMask(mask, direction) {
+    let turns = ((direction % 4) + 4) % 4;
+    while (turns--) mask = ((mask << 1) & 15) | ((mask >> 3) & 1);
+    return mask;
+  }
+
+  class Tile {
+    constructor({ row, col, type = "empty", ports = 0, isLocked = false, required = false, color = "cyan" }) {
+      this.row = row;
+      this.col = col;
+      this.type = type;
+      this.ports = ports;
+      this.isLocked = isLocked;
+      this.required = required;
+      this.color = color;
+      this.isPowered = false;
+      this.currentAngle = 0;
+      this.targetAngle = 0;
+      this.relayActive = false;
+      this.hazard = false;
+      this.channels = null;
+      this.rotation = 0;
+    }
+
+    rotate(direction) {
+      this.ports = rotateMask(this.ports, direction);
+      this.rotation = (this.rotation + direction + 4) % 4;
+      this.targetAngle = this.rotation * Math.PI / 2;
+    }
+  }
+
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas.getContext("2d");
   const state = {
