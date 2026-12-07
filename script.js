@@ -601,13 +601,13 @@
     if (!event.isPrimary || (event.button !== 0 && event.button !== 2)) return;
     handlePointer(event);
     if (event.button === 0 && handleHudPress(state.pointer.x, state.pointer.y)) return;
+    if (event.shiftKey && event.button === 0) {
+      toggleLock(pointer.hoveredTile);
+      return;
+    }
     if (pointer.hoveredTile && pointer.hoveredTile.isLocked) {
       spawnBurst(state.pointer.x, state.pointer.y, "#f0a36d", 5);
       playSound("invalid");
-      return;
-    }
-    if (event.shiftKey && event.button === 0) {
-      toggleLock(pointer.hoveredTile);
       return;
     }
     rotateTile(pointer.hoveredTile, event.button === 2 ? -1 : 1);
