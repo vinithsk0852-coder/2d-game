@@ -79,19 +79,64 @@
     }
   }
 
-  const board = new Board({
-    rows: 5,
-    cols: 5,
-    name: "First Contact",
-    par: 10,
-    tiles: [
-      { row: 2, col: 0, type: "source", ports: PORT.EAST, isLocked: true },
-      { row: 0, col: 4, type: "exit", ports: PORT.WEST, isLocked: true, required: true },
-      { row: 4, col: 4, type: "exit", ports: PORT.WEST, isLocked: true, required: true },
-      { row: 1, col: 1, type: "decoy", ports: PORT.NORTH },
+  function campaignLevel(name, rows, cols, par, exitRows, specials = [], sourceRows = null, colors = null, surgeSeconds = 0) {
+    const sources = sourceRows || [Math.floor(rows / 2)];
+    const tiles = sources.map((row, index) => ({
+      row, col: 0, type: "source", isLocked: true, color: colors?.[index] || "cyan",
+    }));
+    for (const [index, row] of exitRows.entries()) {
+      const color = colors?.[index] || "cyan";
+      tiles.push({ row, col: cols - 1, type: "exit", isLocked: true, required: true, requiredColor: color });
+    }
+    return { name, rows, cols, par, tiles: tiles.concat(specials), surgeSeconds };
+  }
+
+  const LEVELS = [
+    campaignLevel("First Contact", 4, 4, 7, [1]),
+    campaignLevel("Open Channel", 4, 4, 8, [0], [{ row: 1, col: 1, type: "blocker", isLocked: true }]),
+    campaignLevel("Split Signal", 4, 4, 10, [0, 3]),
+    campaignLevel("Cross Current", 5, 5, 12, [0, 4], [{ row: 1, col: 2, type: "blocker", isLocked: true }]),
+    campaignLevel("Quiet Decoy", 5, 5, 12, [1, 4], [{ row: 1, col: 1, type: "decoy", ports: PORT.NORTH }]),
+    campaignLevel("Locked Loop", 5, 5, 13, [0, 4], [{ row: 2, col: 2, type: "wire", isLocked: true }]),
+    campaignLevel("Three Terminals", 5, 5, 15, [0, 2, 4]),
+    campaignLevel("Relay Room", 5, 5, 16, [0, 4], [
+      { row: 2, col: 2, type: "relay" },
+      { row: 2, col: 3, type: "gate", requiresRelay: true },
+      { row: 0, col: 2, type: "blocker", isLocked: true },
+    ]),
+    campaignLevel("Red and Blue", 6, 6, 16, [1, 4], [
+      { row: 2, col: 2, type: "blocker", isLocked: true },
+      { row: 3, col: 3, type: "blocker", isLocked: true },
+    ], [1, 4], ["red", "blue"]),
+    campaignLevel("Bridgework", 6, 6, 18, [0, 5], [
+      { row: 2, col: 3, type: "bridge", ports: 15, isLocked: true },
+      { row: 1, col: 2, type: "blocker", isLocked: true },
+    ]),
+    campaignLevel("Surge Warning", 5, 5, 16, [0, 4], [
+      { row: 2, col: 2, type: "wire", hazardInterval: 8 },
+    ], null, null, 90),
+    campaignLevel("Capacitor Gate", 6, 6, 19, [0, 5], [
+      { row: 2, col: 2, type: "relay" },
+      { row: 2, col: 3, type: "gate", requiresRelay: true },
       { row: 3, col: 2, type: "blocker", isLocked: true },
-    ],
-  });
+    ], null, null, 110),
+    campaignLevel("Polarity Bridge", 6, 6, 20, [1, 4], [
+      { row: 2, col: 3, type: "bridge", ports: 15, isLocked: true },
+      { row: 3, col: 2, type: "blocker", isLocked: true },
+    ], [1, 4], ["red", "blue"]),
+    campaignLevel("Moving Parts", 6, 6, 21, [0, 5], [
+      { row: 2, col: 2, type: "wire", hazardMovesEvery: 4 },
+      { row: 3, col: 3, type: "blocker", isLocked: true },
+    ]),
+    campaignLevel("Grand Circuit", 6, 6, 23, [0, 2, 5], [
+      { row: 2, col: 2, type: "relay" },
+      { row: 3, col: 3, type: "gate", requiresRelay: true },
+      { row: 1, col: 3, type: "bridge", ports: 15, isLocked: true },
+      { row: 4, col: 2, type: "wire", isLocked: true },
+    ], null, null, 120),
+  ];
+
+  let board = new Board(LEVELS[0]);
   const particles = [];
 
   function spawnBurst(x, y, color = "#ffd166", count = 10) {
@@ -121,9 +166,15 @@
       }
     }
 
+    const routeColors = new Map();
     for (const exit of exits) {
-      const start = source.row * levelBoard.cols + source.col;
+      const matchingSource = levelBoard.sources.find((candidate) =>
+        !exit.requiredColor || candidate.color === exit.requiredColor,
+      );
+      if (!matchingSource) throw new Error(`No source matches exit color "${exit.requiredColor}".`);
+      const start = matchingSource.row * levelBoard.cols + matchingSource.col;
       const goal = exit.row * levelBoard.cols + exit.col;
+      const routeColor = matchingSource.color;
       const queue = [start];
       const parent = new Map([[start, -1]]);
       while (queue.length && !parent.has(goal)) {
@@ -132,11 +183,17 @@
         const col = index % levelBoard.cols;
         const directions = PORTS.slice().sort(() => Math.random() - 0.5);
         for (const direction of directions) {
+          if (levelBoard.tileAt(row, col).type === "bridge" && parent.get(index) !== -1) {
+            const previousIndex = parent.get(index);
+            const incomingVertical = Math.floor(previousIndex / levelBoard.cols) !== row;
+            if (incomingVertical !== (direction.row !== 0)) continue;
+          }
           const nextRow = row + direction.row;
           const nextCol = col + direction.col;
           const next = nextRow * levelBoard.cols + nextCol;
           const neighbor = levelBoard.tileAt(nextRow, nextCol);
-          if (!neighbor || blockers.has(neighbor) || parent.has(next)) continue;
+          if (!neighbor || blockers.has(neighbor) || parent.has(next) ||
+            (routeColors.has(neighbor) && routeColors.get(neighbor) !== routeColor)) continue;
           parent.set(next, index);
           queue.push(next);
         }
@@ -152,6 +209,8 @@
         const direction = PORTS.find((port) => a.row + port.row === b.row && a.col + port.col === b.col);
         a.ports |= direction.bit;
         b.ports |= direction.opposite;
+        if (a.type !== "source" && a.type !== "exit") routeColors.set(a, routeColor);
+        if (b.type !== "source" && b.type !== "exit") routeColors.set(b, routeColor);
         for (const tile of [a, b]) {
           if (!["source", "exit", "relay", "gate"].includes(tile.type)) tile.type = "wire";
         }
@@ -264,6 +323,25 @@
     LEVEL_COMPLETE: "LEVEL_COMPLETE",
     GAME_OVER: "GAME_OVER",
   });
+
+  function advanceLevel() {
+    if (game.levelNumber >= LEVELS.length) {
+      game.message = "Campaign complete";
+      game.state = GAME_STATE.LEVEL_COMPLETE;
+      return;
+    }
+    board = new Board(LEVELS[game.levelNumber]);
+    generateLevel(board);
+    propagatePower(board, false);
+    game.levelNumber += 1;
+    game.moves = 0;
+    game.history.length = 0;
+    game.surgeRemaining = board.surgeSeconds;
+    game.state = GAME_STATE.PLAYING;
+    particles.length = 0;
+    fitLayout();
+    updateHover();
+  }
   const audio = { muted: false, context: null };
 
   function playSound(kind) {
@@ -310,6 +388,14 @@
   };
   const layout = { x: 180, y: 92, tileSize: 88 };
   const pointer = { hoveredTile: null };
+
+  function fitLayout() {
+    layout.tileSize = Math.min(440 / board.cols, 440 / board.rows);
+    layout.x = (state.width - board.cols * layout.tileSize) / 2;
+    layout.y = 92 + (440 - board.rows * layout.tileSize) / 2;
+  }
+
+  fitLayout();
 
   function pointerToCell(x, y) {
     const col = Math.floor((x - layout.x) / layout.tileSize);
@@ -401,6 +487,7 @@
     canvas.width = Math.round(bounds.width * ratio);
     canvas.height = Math.round(bounds.height * ratio);
     ctx.setTransform(canvas.width / state.width, 0, 0, canvas.height / state.height, 0, 0);
+    fitLayout();
     updateHover();
     render();
   }
