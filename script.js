@@ -166,6 +166,24 @@
 
   propagatePower(board);
 
+  const game = {
+    state: "START_SCREEN",
+    moves: 0,
+    levelNumber: 1,
+    levelCompleteAt: 0,
+    message: "",
+  };
+
+  function checkWin() {
+    const allExitsPowered = board.exits.length > 0 && board.exits.every((exit) => exit.isPowered);
+    const rotating = board.grid.flat().some((tile) => Math.abs(tile.targetAngle - tile.currentAngle) > 0.01);
+    if (allExitsPowered && !rotating && game.state === "PLAYING") {
+      game.state = "LEVEL_COMPLETE";
+      game.levelCompleteAt = performance.now();
+    }
+    return allExitsPowered && !rotating;
+  }
+
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas.getContext("2d");
   const state = {
