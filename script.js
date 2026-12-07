@@ -366,6 +366,7 @@
     message: "",
     history: [],
     surgeRemaining: board.surgeSeconds,
+    hints: 0,
   };
   const GAME_STATE = Object.freeze({
     START_SCREEN: "START_SCREEN",
@@ -388,6 +389,7 @@
     game.moves = 0;
     game.history.length = 0;
     game.surgeRemaining = board.surgeSeconds;
+    game.hints = 0;
     game.state = GAME_STATE.PLAYING;
     particles.length = 0;
     fitLayout();
@@ -423,7 +425,7 @@
     if (allExitsPowered && !rotating && game.state === "PLAYING") {
       game.state = "LEVEL_COMPLETE";
       game.levelCompleteAt = performance.now();
-      const stars = game.moves <= board.par ? 3 : game.moves <= board.par + 3 ? 2 : 1;
+      const stars = Math.max(0, (game.moves <= board.par ? 3 : game.moves <= board.par + 3 ? 2 : 1) - game.hints);
       const oldBest = progress.bestByLevel[game.levelNumber] || { moves: Infinity, stars: 0 };
       progress.bestByLevel[game.levelNumber] = {
         moves: Math.min(oldBest.moves, game.moves),
@@ -446,7 +448,7 @@
     pointer: { x: 0, y: 0 },
   };
   const layout = { x: 180, y: 92, tileSize: 88 };
-  const pointer = { hoveredTile: null };
+  const pointer = { hoveredTile: null, hintTile: null, hintDirection: 1, hintUntil: 0 };
 
   function fitLayout() {
     layout.tileSize = Math.min(440 / board.cols, 440 / board.rows);
@@ -529,8 +531,25 @@
     game.moves = 0;
     game.history.length = 0;
     game.surgeRemaining = board.surgeSeconds;
+    game.hints = 0;
     game.state = "PLAYING";
     propagatePower(board);
+  }
+
+  function showHint() {
+    if (game.state !== GAME_STATE.PLAYING) return;
+    const tile = board.grid.flat().find((candidate) =>
+      candidate.type === "wire" && !candidate.isLocked && candidate.ports !== candidate.basePorts,
+    );
+    if (!tile) return;
+    let turns = 1;
+    while (turns < 4 && rotateMask(tile.ports, turns) !== tile.basePorts) turns += 1;
+    pointer.hintTile = tile;
+    pointer.hintDirection = turns === 3 ? -1 : 1;
+    pointer.hintUntil = state.time + 3;
+    game.hints += 1;
+    progress.hintsUsed += 1;
+    saveProgress();
   }
 
   function toggleLock(tile) {
@@ -722,6 +741,15 @@
         ctx.stroke();
       }
     }
+    if (pointer.hintTile === tile && state.time < pointer.hintUntil) {
+      ctx.strokeStyle = "#ffd166";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x + 9, y + 9, size - 18, size - 18);
+      ctx.fillStyle = "#ffd166";
+      ctx.font = "bold 11px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(pointer.hintDirection > 0 ? "+90" : "-90", x + size / 2, y + 18);
+    }
     if (tile.hazardInterval) {
       ctx.beginPath();
       ctx.arc(x + center, y + center, center - 7, -Math.PI / 2,
@@ -746,7 +774,7 @@
     ctx.fillStyle = "#7e9aaa";
     ctx.font = "13px Consolas, monospace";
     ctx.fillText(`MOVES ${game.moves}     PAR ${board.par}`, 28, 61);
-    const stars = game.moves <= board.par ? 3 : game.moves <= board.par + 3 ? 2 : 1;
+    const stars = Math.max(0, (game.moves <= board.par ? 3 : game.moves <= board.par + 3 ? 2 : 1) - game.hints);
     ctx.fillStyle = "#ffd166";
     ctx.textAlign = "right";
     ctx.font = "19px sans-serif";
@@ -815,6 +843,11 @@
       ctx.textBaseline = "middle";
       ctx.fillText(action, 400, 368);
       ctx.textBaseline = "alphabetic";
+      if (game.state === GAME_STATE.START_SCREEN) {
+        ctx.fillStyle = "#9bb4c0";
+        ctx.font = "13px Consolas, monospace";
+        ctx.fillText(`LEVEL ${game.levelNumber} OF ${LEVELS.length}`, 400, 333);
+      }
     }
   }
 
@@ -822,6 +855,7 @@
     const deltaTime = state.lastFrame ? Math.min((timestamp - state.lastFrame) / 1000, 0.05) : 0;
     state.lastFrame = timestamp;
     state.time += deltaTime;
+    if (state.time >= pointer.hintUntil) pointer.hintTile = null;
     if (game.state === "PLAYING" && game.surgeRemaining > 0) {
       game.surgeRemaining = Math.max(0, game.surgeRemaining - deltaTime);
       if (game.surgeRemaining === 0) {
