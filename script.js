@@ -331,6 +331,13 @@
         ctx.beginPath();
         ctx.arc(port.col * (center - 8), port.row * (center - 8), 3, 0, Math.PI * 2);
         ctx.fill();
+        if (tile.isPowered) {
+          const progress = (time * 44 + tile.row * 17 + tile.col * 9) % (center - 12);
+          ctx.beginPath();
+          ctx.arc(port.col * progress, port.row * progress, 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = "#ffd166";
+          ctx.fill();
+        }
       }
       ctx.beginPath();
       ctx.arc(0, 0, tile.type === "source" || tile.type === "exit" ? 9 : 5, 0, Math.PI * 2);
