@@ -25,6 +25,7 @@
       this.isPowered = false;
       this.currentAngle = 0;
       this.targetAngle = 0;
+      this.basePorts = ports;
       this.relayActive = false;
       this.hazard = false;
       this.channels = null;
@@ -34,7 +35,7 @@
     rotate(direction) {
       this.ports = rotateMask(this.ports, direction);
       this.rotation = (this.rotation + direction + 4) % 4;
-      this.targetAngle = this.rotation * Math.PI / 2;
+      this.targetAngle += direction * Math.PI / 2;
     }
   }
 
@@ -138,6 +139,7 @@
       rotation: tile.rotation,
       type: tile.type,
     }));
+    for (const tile of levelBoard.grid.flat()) tile.currentAngle = tile.targetAngle;
     return levelBoard;
   }
 
@@ -259,6 +261,11 @@
     const deltaTime = state.lastFrame ? Math.min((timestamp - state.lastFrame) / 1000, 0.05) : 0;
     state.lastFrame = timestamp;
     state.time += deltaTime;
+    for (const tile of board.grid.flat()) {
+      tile.currentAngle += (tile.targetAngle - tile.currentAngle) * (1 - Math.exp(-14 * deltaTime));
+      if (Math.abs(tile.targetAngle - tile.currentAngle) < 0.002) tile.currentAngle = tile.targetAngle;
+    }
+    checkWin();
     render(deltaTime);
     requestAnimationFrame(frame);
   }
