@@ -16,7 +16,7 @@
   class Tile {
     constructor({
       row, col, type = "empty", ports = 0, isLocked = false, required = false,
-      color = "cyan", requiredColor = null, requiresRelay = false,
+      color = "cyan", requiredColor = null, requiresRelay = false, channels = null,
     }) {
       this.row = row;
       this.col = col;
@@ -35,7 +35,7 @@
       this.requiresRelay = requiresRelay;
       this.isOpen = !this.requiresRelay;
       this.hazard = false;
-      this.channels = null;
+      this.channels = type === "bridge" ? { vertical: null, horizontal: null } : channels;
       this.rotation = 0;
     }
 
@@ -181,10 +181,11 @@
       tile.isPowered = false;
       tile.signalColor = null;
       tile.relayActive = false;
+      if (tile.type === "bridge") tile.channels = { vertical: null, horizontal: null };
     }
     if (!levelBoard.sources.length) return new Set();
     const powered = new Set(levelBoard.sources);
-    const queue = levelBoard.sources.map((tile) => ({ tile, color: tile.color }));
+    const queue = levelBoard.sources.map((tile) => ({ tile, color: tile.color, entryBit: 0 }));
     for (const source of levelBoard.sources) {
       source.isPowered = true;
       source.signalColor = source.color;
@@ -193,20 +194,29 @@
     while (queue.length || gateOpened) {
       gateOpened = false;
       while (queue.length) {
-        const { tile, color } = queue.shift();
+        const { tile, color, entryBit } = queue.shift();
+        const bridgeEntry = entryBit & (PORT.NORTH | PORT.SOUTH) ? "vertical" : "horizontal";
+        const allowedPorts = tile.type === "bridge" && entryBit
+          ? bridgeEntry === "vertical" ? PORT.NORTH | PORT.SOUTH : PORT.EAST | PORT.WEST
+          : tile.ports;
         for (const port of PORTS) {
-          if (!(tile.ports & port.bit)) continue;
+          if (!(allowedPorts & port.bit)) continue;
           const neighbor = levelBoard.tileAt(tile.row + port.row, tile.col + port.col);
           if (!neighbor || !(neighbor.ports & port.opposite) || neighbor.type === "blocker" ||
             (neighbor.type === "gate" && !neighbor.isOpen) ||
             (neighbor.requiredColor && neighbor.requiredColor !== color) ||
-            (neighbor.signalColor && neighbor.signalColor !== color) ||
-            (powered.has(neighbor) && neighbor.signalColor === color)) continue;
+            (neighbor.type !== "bridge" && neighbor.signalColor && neighbor.signalColor !== color)) continue;
+          const targetChannel = neighbor.type === "bridge"
+            ? port.opposite & (PORT.NORTH | PORT.SOUTH) ? "vertical" : "horizontal"
+            : null;
+          if (targetChannel && neighbor.channels[targetChannel]) continue;
+          if (!targetChannel && powered.has(neighbor) && neighbor.signalColor === color) continue;
           neighbor.isPowered = true;
-          neighbor.signalColor = color;
+          if (targetChannel) neighbor.channels[targetChannel] = color;
+          else neighbor.signalColor = color;
           neighbor.relayActive = neighbor.type === "relay";
           powered.add(neighbor);
-          queue.push(neighbor);
+          queue.push({ tile: neighbor, color, entryBit: port.opposite });
         }
       }
       if (levelBoard.relays.length && levelBoard.relays.every((relay) => powered.has(relay))) {
@@ -456,26 +466,45 @@
     ctx.shadowColor = tile.isPowered ? "#00e4ef" : "transparent";
     ctx.shadowBlur = tile.isPowered ? 12 + Math.sin(time * 4 + tile.row) * 3 : 0;
     if (tile.type !== "blocker" && tile.type !== "empty") {
-      for (const port of PORTS) {
-        if (!(tile.basePorts & port.bit)) continue;
+      if (tile.type === "bridge") {
+        const vertical = tile.channels?.vertical;
+        const horizontal = tile.channels?.horizontal;
+        const colorFor = (color) => color === "red" ? "#ff647c" : color === "blue" ? "#68a7ff" : "#465a6e";
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = colorFor(vertical);
         ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(port.col * (center - 3), port.row * (center - 3));
+        ctx.moveTo(0, -center + 3);
+        ctx.lineTo(0, center - 3);
         ctx.stroke();
+        ctx.strokeStyle = colorFor(horizontal);
         ctx.beginPath();
-        ctx.arc(port.col * (center - 8), port.row * (center - 8), 3, 0, Math.PI * 2);
-        ctx.fill();
-        if (tile.isPowered) {
-          const progress = (time * 44 + tile.row * 17 + tile.col * 9) % (center - 12);
+        ctx.moveTo(-center + 3, 0);
+        ctx.lineTo(-8, 0);
+        ctx.moveTo(8, 0);
+        ctx.lineTo(center - 3, 0);
+        ctx.stroke();
+      } else {
+        for (const port of PORTS) {
+          if (!(tile.basePorts & port.bit)) continue;
           ctx.beginPath();
-          ctx.arc(port.col * progress, port.row * progress, 2.5, 0, Math.PI * 2);
-          ctx.fillStyle = "#ffd166";
+          ctx.moveTo(0, 0);
+          ctx.lineTo(port.col * (center - 3), port.row * (center - 3));
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(port.col * (center - 8), port.row * (center - 8), 3, 0, Math.PI * 2);
           ctx.fill();
+          if (tile.isPowered) {
+            const progress = (time * 44 + tile.row * 17 + tile.col * 9) % (center - 12);
+            ctx.beginPath();
+            ctx.arc(port.col * progress, port.row * progress, 2.5, 0, Math.PI * 2);
+            ctx.fillStyle = "#ffd166";
+            ctx.fill();
+          }
         }
+        ctx.beginPath();
+        ctx.arc(0, 0, tile.type === "source" || tile.type === "exit" ? 9 : 5, 0, Math.PI * 2);
+        ctx.fill();
       }
-      ctx.beginPath();
-      ctx.arc(0, 0, tile.type === "source" || tile.type === "exit" ? 9 : 5, 0, Math.PI * 2);
-      ctx.fill();
     }
     if (tile.type === "blocker") {
       ctx.fillStyle = "#273440";
