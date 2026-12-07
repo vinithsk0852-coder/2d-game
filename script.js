@@ -338,6 +338,7 @@
   function handlePress(event) {
     if (!event.isPrimary || (event.button !== 0 && event.button !== 2)) return;
     handlePointer(event);
+    if (event.button === 0 && handleHudPress(state.pointer.x, state.pointer.y)) return;
     if (pointer.hoveredTile && pointer.hoveredTile.isLocked) {
       spawnBurst(state.pointer.x, state.pointer.y, "#f0a36d", 5);
       playSound("invalid");
@@ -348,6 +349,19 @@
       return;
     }
     rotateTile(pointer.hoveredTile, event.button === 2 ? -1 : 1);
+  }
+
+  function handleHudPress(x, y) {
+    if (y >= 24 && y <= 58 && x >= 680 && x <= 776) {
+      audio.muted = !audio.muted;
+      return true;
+    }
+    if (y < 540 || y > 592) return false;
+    if (x >= 184 && x <= 278) undoMove();
+    else if (x >= 286 && x <= 380) resetLevel();
+    else if (x >= 388 && x <= 482) showHint();
+    else return false;
+    return true;
   }
 
   window.addEventListener("keydown", (event) => {
@@ -449,7 +463,42 @@
     gradient.addColorStop(1, "#08131f");
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, state.width, state.height);
+    ctx.fillStyle = "#d9e8ef";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.font = "600 16px 'Trebuchet MS', sans-serif";
+    ctx.fillText(`LEVEL ${game.levelNumber} · ${board.name}`, 28, 37);
+    ctx.fillStyle = "#7e9aaa";
+    ctx.font = "13px Consolas, monospace";
+    ctx.fillText(`MOVES ${game.moves}     PAR ${board.par}`, 28, 61);
+    const stars = game.moves <= board.par ? 3 : game.moves <= board.par + 3 ? 2 : 1;
+    ctx.fillStyle = "#ffd166";
+    ctx.textAlign = "right";
+    ctx.font = "19px sans-serif";
+    ctx.fillText(`${"★".repeat(stars)}${"☆".repeat(3 - stars)}`, 654, 47);
+    ctx.fillStyle = "#102534";
+    ctx.fillRect(680, 24, 96, 34);
+    ctx.strokeStyle = "#284759";
+    ctx.strokeRect(680.5, 24.5, 95, 33);
+    ctx.fillStyle = "#a9c2ce";
+    ctx.font = "12px Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(audio.muted ? "SOUND OFF · M" : "SOUND ON · M", 729, 47);
     for (const tile of board.grid.flat()) drawTile(tile, state.time);
+    for (const [label, x] of [["UNDO", 184], ["RESET", 286], ["HINT", 388]]) {
+      ctx.fillStyle = "#102534";
+      ctx.fillRect(x, 548, 94, 34);
+      ctx.strokeStyle = "#284759";
+      ctx.strokeRect(x + 0.5, 548.5, 93, 33);
+      ctx.fillStyle = "#a9c2ce";
+      ctx.font = "12px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, x + 47, 565);
+    }
+    ctx.fillStyle = "#6b8593";
+    ctx.font = "11px Consolas, monospace";
+    ctx.fillText("CLICK: ROTATE     RIGHT-CLICK: REVERSE     SHIFT/ L: LOCK", 400, 598);
     for (const particle of particles) {
       ctx.globalAlpha = Math.max(0, particle.life / particle.maxLife);
       ctx.fillStyle = particle.color;
