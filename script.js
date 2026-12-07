@@ -77,6 +77,23 @@
       { row: 3, col: 2, type: "blocker", isLocked: true },
     ],
   });
+  const particles = [];
+
+  function spawnBurst(x, y, color = "#ffd166", count = 10) {
+    for (let i = 0; i < count && particles.length < 180; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 25 + Math.random() * 85;
+      const life = 0.35 + Math.random() * 0.55;
+      particles.push({
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life,
+        maxLife: life,
+        color,
+      });
+    }
+  }
 
   function generateLevel(levelBoard) {
     const source = levelBoard.source;
@@ -148,7 +165,8 @@
 
   generateLevel(board);
 
-  function propagatePower(levelBoard) {
+  function propagatePower(levelBoard, effects = true) {
+    const previouslyPowered = new Set(levelBoard.grid.flat().filter((tile) => tile.isPowered));
     for (const tile of levelBoard.grid.flat()) tile.isPowered = false;
     if (!levelBoard.source) return new Set();
     const powered = new Set([levelBoard.source]);
@@ -166,10 +184,18 @@
       }
     }
     levelBoard.poweredTiles = powered;
+    if (effects) {
+      for (const tile of powered) {
+        if (previouslyPowered.has(tile)) continue;
+        if (tile.type === "exit" || (tile.ports.toString(2).replace(/0/g, "").length >= 3)) {
+          spawnBurst(layout.x + (tile.col + 0.5) * layout.tileSize, layout.y + (tile.row + 0.5) * layout.tileSize);
+        }
+      }
+    }
     return powered;
   }
 
-  propagatePower(board);
+  propagatePower(board, false);
 
   const game = {
     state: "START_SCREEN",
@@ -286,6 +312,10 @@
   function handlePress(event) {
     if (!event.isPrimary || (event.button !== 0 && event.button !== 2)) return;
     handlePointer(event);
+    if (pointer.hoveredTile && pointer.hoveredTile.isLocked) {
+      spawnBurst(state.pointer.x, state.pointer.y, "#f0a36d", 5);
+      return;
+    }
     if (event.shiftKey && event.button === 0) {
       toggleLock(pointer.hoveredTile);
       return;
@@ -392,12 +422,28 @@
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, state.width, state.height);
     for (const tile of board.grid.flat()) drawTile(tile, state.time);
+    for (const particle of particles) {
+      ctx.globalAlpha = Math.max(0, particle.life / particle.maxLife);
+      ctx.fillStyle = particle.color;
+      ctx.beginPath();
+      ctx.arc(particle.x, particle.y, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   function frame(timestamp) {
     const deltaTime = state.lastFrame ? Math.min((timestamp - state.lastFrame) / 1000, 0.05) : 0;
     state.lastFrame = timestamp;
     state.time += deltaTime;
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const particle = particles[i];
+      particle.life -= deltaTime;
+      particle.x += particle.vx * deltaTime;
+      particle.y += particle.vy * deltaTime;
+      particle.vy += 35 * deltaTime;
+      if (particle.life <= 0) particles.splice(i, 1);
+    }
     for (const tile of board.grid.flat()) {
       tile.currentAngle += (tile.targetAngle - tile.currentAngle) * (1 - Math.exp(-14 * deltaTime));
       if (Math.abs(tile.targetAngle - tile.currentAngle) < 0.002) tile.currentAngle = tile.targetAngle;
