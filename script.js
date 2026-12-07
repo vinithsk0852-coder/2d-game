@@ -369,6 +369,20 @@
       ctx.fillText(tile.type === "source" ? "P" : "E", 0, 1);
     }
     ctx.restore();
+    if (pointer.hoveredTile === tile) {
+      ctx.strokeStyle = tile.isLocked ? "#f0a36d" : "#c2faff";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 5, y + 5, size - 10, size - 10);
+      if (tile.isLocked) {
+        ctx.fillStyle = "#f0a36d";
+        ctx.fillRect(x + size - 21, y + 8, 12, 10);
+        ctx.beginPath();
+        ctx.arc(x + size - 15, y + 8, 4, Math.PI, 0);
+        ctx.strokeStyle = "#f0a36d";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
   }
 
   function render() {
